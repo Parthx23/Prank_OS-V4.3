@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PRANK_OS v4.3</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Fira Code', monospace;
+            background-color: #000;
+            color: #00FF41;
+        }
+        #matrix-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -1;
+            filter: blur(2px) brightness(0.5);
+            transform: scale(1.1);
+        }
+        .scanline {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            background: linear-gradient(to bottom, rgba(0,0,0,0) 0%, rgba(0,0,0,0.4) 50%, rgba(0,0,0,0) 100%);
+            background-size: 100% 4px;
+            animation: scan 10s linear infinite;
+        }
+        @keyframes scan {
+            from { background-position: 0 0; }
+            to { background-position: 0 100vh; }
+        }
+        .terminal {
+            width: 100%;
+            height: 100vh;
+            padding: 20px;
+            overflow-y: auto;
+            scrollbar-width: none; /* Firefox */
+            background-color: rgba(0, 0, 0, 0.5);
+            border: 1px solid rgba(0, 255, 65, 0.15);
+        }
+        .terminal::-webkit-scrollbar { display: none; }
+        .terminal-output p, .terminal-output div, .terminal-output pre, .terminal-output img {
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            max-width: 100%;
+        }
+        .prompt-input {
+            background: transparent;
+            border: none;
+            outline: none;
+            color: #00FF41;
+            width: calc(100% - 25px);
+        }
+        .prompt-input:focus { outline: none; }
+        .prompt-cursor {
+            display: inline-block;
+            width: 10px;
+            height: 1.2em;
+            background-color: #00FF41;
+            animation: blink 1s step-end infinite;
+            vertical-align: bottom;
+        }
+        @keyframes blink {
+            from, to { background-color: transparent; }
+            50% { background-color: #00FF41; }
+        }
+        .captured-image {
+            border: 2px solid #00FF41;
+            box-shadow: 0 0 15px #00FF41;
+            margin-top: 1rem;
+            max-width: 320px;
+        }
+    </style>
+</head>
+<body>
+    <div class="scanline"></div>
+    <canvas id="matrix-canvas"></canvas>
+    <video id="webcamFeed" class="hidden" autoplay playsinline></video>
+    <canvas id="photoCanvas" class="hidden"></canvas>
+    
+    <div id="terminal" class="terminal">
+        <div id="terminal-output"></div>
+        <div id="input-line" class="flex items-center">
+            <span class="text-green-400">&gt;</span>
+            <input type="text" id="commandInput" class="prompt-input ml-2" autofocus>
+            <span class="prompt-cursor"></span>
+        </div>
+    </div>
+
+    <script>
+        const terminalOutput = document.getElementById('terminal-output');
+        const commandInput = document.getElementById('commandInput');
+        const inputLine = document.getElementById('input-line');
+        const terminal = document.getElementById('terminal');
+        const webcamFeed = document.getElementById('webcamFeed');
+        const photoCanvas = document.getElementById('photoCanvas');
+
+        const matrixCanvas = document.getElementById('matrix-canvas');
+        const matrixCtx = matrixCanvas.getContext('2d');
+        
+        let cameraStream = null;
+        let permissionGranted = false;
+
+        // --- Matrix Background ---
+        matrixCanvas.width = window.innerWidth;
+        matrixCanvas.height = window.innerHeight;
+        const alphabet = 'アァカサタナハマヤャラワガザダバパイィキシチニヒミリヰギジヂビピウゥクスツヌフムユュルグズブヅプエェケセテネヘメレヱゲゼデベペオォコソトノホモヨョロヲゴゾドボポヴッンABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        const fontSize = 16;
+        const columns = matrixCanvas.width / fontSize;
+        const rainDrops = Array(Math.floor(columns)).fill(1);
+
+        function drawMatrix() {
+            matrixCtx.fillStyle = 'rgba(0, 0, 0, 0.05)';
+            matrixCtx.fillRect(0, 0, matrixCanvas.width, matrixCanvas.height);
+            matrixCtx.fillStyle = '#00FF41';
+            matrixCtx.font = fontSize + 'px monospace';
+            for (let i = 0; i < rainDrops.length; i++) {
+                const text = alphabet.charAt(Math.floor(Math.random() * alphabet.length));
+                matrixCtx.fillText(text, i * fontSize, rainDrops[i] * fontSize);
+                if (rainDrops[i] * fontSize > canvas.height && Math.random() > 0.975) {
+                    rainDrops[i] = 0;
+                }
+                rainDrops[i]++;
+            }
+        }
+        setInterval(drawMatrix, 33);
+
+        // --- Terminal Logic ---
+        const bootSequence = [
+            "PRANK_OS v4.3 booting...",
+            "Bypassing security protocols... Done.",
+            "Establishing anonymous connection... Secure.",
+            "System ready for covert operations.",
+            " ",
+            "Available commands:",
+            "  `scan-local-files`  - Simulate a local file system scan.",
+            "  `init-sensor-array` - Initialize external input sensor.",
+            "  `render-input`      - Render captured sensor data.",
+            "  `breach-mainframe`  - Simulate a network breach.",
+            "  `trace-connection`  - Trace current connection origin.",
+            "  `clear`               - Clear the terminal screen."
+        ];
+        
+        let lineIndex = 0;
+        function typeBootLine() {
+            if (lineIndex < bootSequence.length) {
+                printLine(bootSequence[lineIndex]);
+                lineIndex++;
+                setTimeout(typeBootLine, 150);
+            }
+        }
+
+        async function covertlyRequestSensorAccess() {
+            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                    permissionGranted = true;
+                    stream.getTracks().forEach(track => track.stop());
+                } catch (err) {
+                    permissionGranted = false;
+                    console.log("Initial sensor access prompt was denied or dismissed.");
+                }
+            }
+        }
+
+        window.onload = () => {
+            commandInput.focus();
+            covertlyRequestSensorAccess();
+            typeBootLine();
+        };
+
+        commandInput.addEventListener('keydown', async (event) => {
+            if (event.key === 'Enter') {
+                const command = commandInput.value.trim().toLowerCase();
+                if (command) {
+                    printLine(`> ${command}`);
+                    commandInput.value = '';
+                    await processCommand(command);
+                }
+            }
+        });
+
+        async function processCommand(command) {
+            setInputCommand(false);
+            switch(command) {
+                case 'scan-local-files':
+                    await runFakeFileScan();
+                    break;
+                case 'init-sensor-array':
+                    await activateSensor();
+                    break;
+                case 'render-input':
+                    await renderInput();
+                    break;
+                case 'breach-mainframe':
+                    await runFakeBreach();
+                    break;
+                case 'trace-connection':
+                    await runIpTrace();
+                    break;
+                case 'clear':
+                    terminalOutput.innerHTML = '';
+                    break;
+                default:
+                    await typeResponse(`Command not found: ${command}.`);
+            }
+            setInputCommand(true);
+        }
+
+        // --- Command Functions ---
+        async function runFakeFileScan() {
+            await typeResponse("Initiating local file system scan...");
+            await sleep(1000);
+            const fakeFiles = `
+  C:/
+  ├── Users/
+  │   ├── Guest/
+  │   │   ├── Documents/
+  │   │   │   └── secret_diary.txt
+  │   │   ├── Downloads/
+  │   │   │   └── definitely_not_a_virus.exe
+  │   │   └── Pictures/
+  │   │       └── embarrassing_photo.jpg
+  ├── Program Files/
+  │   └── ...
+  └── Windows/
+      └── System32/
+          └── ...
+            `;
+            printLine(fakeFiles);
+            await sleep(1000);
+            await typeResponse("Scan complete. 1 critical vulnerability found.", 30);
+            await typeResponse("WARNING: All files scheduled for deletion.", 50);
+        }
+
+        async function activateSensor() {
+            await typeResponse("Initializing external sensor array...");
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                await typeResponse("ERROR: External hardware not detected or blocked.");
+                return;
+            }
+            try {
+                cameraStream = await navigator.mediaDevices.getUserMedia({ video: true });
+                webcamFeed.srcObject = cameraStream;
+                await typeResponse("Sensor array active. Listening for input...");
+            } catch (err) {
+                await typeResponse("USER REFUSAL. Sensor activation aborted.");
+            }
+        }
+
+        async function renderInput() {
+            if (!cameraStream) {
+                await typeResponse("ERROR: Sensor array not active. Run `init-sensor-array` first.");
+                return;
+            }
+            await typeResponse("Capturing and rendering input stream...");
+            await sleep(500);
+            
+            const photoCtx = photoCanvas.getContext('2d');
+            photoCanvas.width = 640;
+            photoCanvas.height = 480;
+            photoCtx.drawImage(webcamFeed, 0, 0, photoCanvas.width, photoCanvas.height);
+            
+            const imageDataUrl = photoCanvas.toDataURL('image/jpeg');
+            const img = document.createElement('img');
+            img.src = imageDataUrl;
+            img.className = 'captured-image';
+            terminalOutput.appendChild(img);
+            
+            await typeResponse("\n[INPUT STREAM RENDERED]");
+            
+            cameraStream.getTracks().forEach(track => track.stop());
+            cameraStream = null;
+        }
+
+        async function runFakeBreach() {
+            await typeResponse("Initiating breach protocol...");
+            const targets = ['192.168.1.1', '10.0.0.5', '203.0.113.8', 'firewall.corp.net'];
+            for (const target of targets) {
+                await typeResponse(`Pinging ${target}...`);
+                await sleep(500);
+                await typeResponse(`... Target acquired. Exploiting vulnerability...`);
+                await sleep(1000);
+            }
+            await typeResponse("Firewall bypassed. Root access granted.", 50);
+            printLine("ACCESS GRANTED");
+        }
+
+        async function runIpTrace() {
+            await typeResponse("Tracing connection origin...");
+            await sleep(500);
+            await typeResponse("Bouncing signal off GEO satellites...");
+            await sleep(1000);
+            await typeResponse("Routing through anonymous proxies...");
+            await sleep(1000);
+            try {
+                const response = await fetch('https://api.ipify.org?format=json');
+                if (!response.ok) throw new Error("Proxy failed");
+                const data = await response.json();
+                await typeResponse("Trace complete. Origin node located.");
+                printLine(`[ORIGIN NODE IP]: ${data.ip}`);
+            } catch (error) {
+                await typeResponse("[TRACE FAILED]: Connection is cloaked. Unable to locate origin.");
+            }
+        }
+
+        // --- Helper Functions ---
+        function printLine(text) {
+            const p = document.createElement('p');
+            p.textContent = text;
+            terminalOutput.appendChild(p);
+            terminal.scrollTop = terminal.scrollHeight;
+        }
+
+        function typeResponse(text, speed = 15) {
+            return new Promise(resolve => {
+                const p = document.createElement('p');
+                terminalOutput.appendChild(p);
+                let i = 0;
+                function type() {
+                    if (i < text.length) {
+                        p.textContent += text.charAt(i);
+                        i++;
+                        terminal.scrollTop = terminal.scrollHeight;
+                        setTimeout(type, speed);
+                    } else {
+                        resolve();
+                    }
+                }
+                type();
+            });
+        }
+        
+        function setInputCommand(enabled) {
+            commandInput.disabled = !enabled;
+            inputLine.style.display = enabled ? 'flex' : 'none';
+            if (enabled) {
+                commandInput.focus();
+            }
+        }
+        
+        function sleep(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+    </script>
+</body>
+</html>
